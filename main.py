@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Clean Hourly Solana Paper Bot Benchmark (Dec 22).
 
-Idea in one breath: ride calm strength, leave fast. A symbol
-qualifies when its 18-hour gain and its 72-hour gain both point
-up and no single bar jumped like a thin pool; qualifiers are
-ranked by gain per unit of hourly wobble, the bot holds at most
-2 names in equal weight, reviews every 6 bars, and cuts
-any position down to 0.93 of its cost without waiting for a review.
+Ride calm strength, leave fast. A symbol qualifies when its
+18-hour gain and its 72-hour gain both point up and no single
+bar jumped like a thin pool; qualifiers rank by gain per unit
+of hourly wobble, at most 2 names in equal weight, reviewed
+every 6 bars, and any position at 0.93 of cost is cut at once.
 Sells go out on the review bar and buys wait for the next one,
 because sale proceeds cannot fund a same-bar purchase. Paper
 money only; every order is decided from bars already seen.
@@ -20,20 +19,17 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "vendor"))
 import makefun_bars  # noqa: E402
 
-# Revision pass: the stop-loss is separate from the review cycle
-# because a position bleeding between reviews is exactly how a
-# calm-momentum book gives back a week of gains in one bar.
+# Second pass: two names and a cash buffer cap the damage when
+# every qualifier gaps down together; unspent cash cannot draw
+# down, and it funds the next rotation after a stop.
 FAST = 18          # hours of momentum that must be positive
 SLOW = 72          # hours of trend that must agree
-REVIEW = 6        # bars between portfolio reviews
+REVIEW = 6         # bars between portfolio reviews
 MAX_NAMES = 2      # concentrated, still spread
 SLIP = 250         # basis points of slippage we will tolerate
 JUMP_LIMIT = 0.08  # one bar moving more than this smells thin
-MIN_GAIN = 0.010  # fast gain must clear this fraction
+MIN_GAIN = 0.010   # fast gain must clear this fraction
 STOP = 0.93        # cut a position at this fraction of cost
-# Second look: equal weights with a cash buffer cap the damage
-# when every qualifier gaps down together; unspent cash cannot
-# draw down, and cash is also the stop-loss fund for rotation.
 
 closes_by_symbol = {}
 wanted = []
@@ -66,7 +62,6 @@ def on_batch(state, batch):
     if state.warming_up:
         return []
     orders = []
-    # Stop-loss first, every bar, no waiting for a review.
     stopped = set()
     for symbol, holding in list(state.positions.items()):
         price = state.close(symbol)
@@ -85,10 +80,10 @@ def on_batch(state, batch):
         targets = [s for s in wanted
                    if s not in state.positions and s not in stopped][:room]
         if targets and cash > 0:
-            each = cash // (len(targets) + 1)  # keep a cash buffer
+            each = cash // (len(targets) + 1)
             for symbol in targets:
                 amount = min(each, state.weight_room(symbol))
-                if amount >= 1_000_000:  # min notional, 1 USDC
+                if amount >= 1_000_000:
                     orders.append({"side": "buy", "symbol": symbol,
                                    "notional_quote_units": amount,
                                    "max_slippage_bps": SLIP})
@@ -112,5 +107,4 @@ def on_batch(state, batch):
 
 
 if __name__ == "__main__":
-    # Deterministic by construction: no clock, no network, no RNG.
     makefun_bars.run(on_batch)
